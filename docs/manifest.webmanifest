@@ -1,6 +1,6 @@
 {
   "name": "Money Account",
-  "short_name": "Money Account",
+  "short_name": "Money",
   "description": "Personal money book: spending, income, investments at today's prices, loans, insurance, tax relief and split bills.",
   "start_url": "./",
   "scope": "./",
