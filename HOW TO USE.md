@@ -15,6 +15,8 @@ Your personal money book on your phone: spending, income, investments at today's
 
 The gold ＋ button adds anything: spending, income, voice note, receipt, statement scan, balance check, split bill, investment, loan, insurance.
 
+**Feel:** buttons sink a little when pressed, screens slide in and out, and forms slide up from the bottom. Swipe a form down to close it (not after you have typed in it).
+
 ## Recording fast
 - **🎙️ Say it** — one long voice note for the whole day is fine, in rojak: *"Pagi tapau nasi lemak 8.50, minyak 80 pakai TNG, client lunch 45 business, gaji masuk Maybank 3k5, top up TNG 100 from Maybank, cash tinggal 230."* AI makes one record per amount (spending, income, transfers) and treats "tinggal / baki / 剩" as the account balance now, recording any gap as unrecorded spending. You tick and fix before saving.
 - **📷 Scan receipt** — photo of a receipt, bill, payslip, commission statement or payment screenshot. AI fills in the amount, date, category, a tax relief if it fits, and whether it looks like an agency business expense. The photo stays with the record.

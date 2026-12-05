@@ -64,8 +64,91 @@
       '<button class="fab" data-act="quickAdd" aria-label="Add">＋</button>';
     window.scrollTo(0, 0);
     $$('img[data-rid]').forEach(async (img) => { const src = await S.getImg(img.dataset.rid).catch(() => null); if (src) img.src = src; else img.alt = 'missing'; });
+    shownPath = r.join('/'); segPills();
   }
-  window.addEventListener('hashchange', render);
+  // iPhone feel: sibling tabs cross-fade, going deeper pushes in from the right, going back slides to the left (View Transitions)
+  let shownPath = '';
+  const TABSET = { home: 1, records: 1, wealth: 1, split: 1, more: 1 };
+  function navKind(from, to) {
+    if (from === to) return '';
+    const a = from.split('/'), b = to.split('/'), ta = TABSET[a[0]] && a.length <= 1, tb = TABSET[b[0]] && b.length <= 1;
+    if (ta && tb) return 'fade';
+    if (ta) return 'push'; if (tb) return 'back';
+    if (a[0] === b[0]) return b.length > a.length ? 'push' : b.length < a.length ? 'back' : 'fade';
+    return 'push';
+  }
+  const reducedMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  function withMotion(kind, fn) {
+    if (!kind || !document.startViewTransition || reducedMotion() || document.hidden) return fn();
+    const de = document.documentElement; de.dataset.nav = kind;
+    try {
+      const vt = document.startViewTransition(fn);
+      vt.ready.catch(() => {}); vt.updateCallbackDone.catch(() => {});
+      vt.finished.then(() => { if (de.dataset.nav === kind) delete de.dataset.nav; }, () => { delete de.dataset.nav; });
+    } catch (e) { delete de.dataset.nav; fn(); }
+  }
+  window.addEventListener('hashchange', () => {
+    const from = shownPath, to = route().join('/');
+    withMotion(state && from ? navKind(from, to) : '', () => {
+      render();
+      const p = $('.page');   // first show of a screen: its cards rise in (not on later redraws)
+      if (p && state && from !== to && !reducedMotion()) p.classList.add('enter');
+    });
+  });
+  // a pill slides between the choices of every segmented control (.seg of radio labels)
+  let SEGX = {};
+  function segPills() {
+    $$('.seg').forEach((seg) => {
+      const inp = seg.querySelector('input:checked'), on = inp && inp.closest('label');
+      let pill = seg.querySelector(':scope > .seg-pill');
+      if (!on) { if (pill) pill.remove(); seg.classList.remove('pilled'); return; }
+      const box = { x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight };
+      if (!box.w) return;
+      const key = (seg.closest('.sheet') ? 'm' : 'p') + ':' + inp.name, fresh = !pill, last = SEGX[key];
+      if (fresh) { pill = document.createElement('i'); pill.className = 'seg-pill'; seg.insertBefore(pill, seg.firstChild); seg.classList.add('pilled'); }
+      const place = (b, anim) => { pill.style.transition = anim ? '' : 'none'; pill.style.width = b.w + 'px'; pill.style.height = b.h + 'px'; pill.style.transform = 'translate3d(' + b.x + 'px,' + b.y + 'px,0)'; };
+      if (fresh && last && (last.x !== box.x || last.y !== box.y) && !reducedMotion()) { place(last, false); pill.offsetWidth; place(box, true); }
+      else place(box, !fresh);
+      SEGX[key] = box;
+    });
+  }
+  window.addEventListener('resize', () => { SEGX = {}; $$('.seg-pill').forEach((p) => p.remove()); segPills(); });
+  document.addEventListener('change', () => requestAnimationFrame(segPills));
+  document.addEventListener('click', () => requestAnimationFrame(segPills));
+  // swipe a sheet down to close it (phone width only, only when its body is scrolled to the top; once something is typed it stretches but stays)
+  let SW = null;
+  document.addEventListener('touchstart', (ev) => {
+    SW = null;
+    const sh = ev.target.closest && ev.target.closest('.sheetwrap .sheet.can-swipe'); if (!sh || ev.touches.length > 1 || innerWidth >= 760) return;
+    const body = sh.querySelector('.sheetbody');
+    if (ev.target.closest('input, textarea, select, .seg, .cats, .filters, .thumbs, .chips, .tbl, .ledger') || (body && body.scrollTop > 0)) return;
+    SW = { sh, body, y: ev.touches[0].clientY, x: ev.touches[0].clientX, t: Date.now(), dy: 0, on: false };
+  }, { passive: true });
+  document.addEventListener('touchmove', (ev) => {
+    if (!SW) return;
+    const dy = ev.touches[0].clientY - SW.y, dx = ev.touches[0].clientX - SW.x;
+    if (!SW.on) {
+      if (Math.abs(dy) < 6 && Math.abs(dx) < 6) return;
+      if (dy <= 0 || Math.abs(dx) > Math.abs(dy) || (SW.body && SW.body.scrollTop > 0)) { SW = null; return; }
+      SW.on = true; SW.sh.classList.remove('snap'); SW.sh.classList.add('dragging');
+    }
+    if (ev.cancelable) ev.preventDefault();
+    SW.dy = Math.max(0, dy); if (SW.sh.classList.contains('dirty')) SW.dy = Math.pow(SW.dy, .75);
+    SW.sh.style.transform = 'translate3d(0,' + SW.dy + 'px,0)';
+    const bg = SW.sh.parentNode.querySelector('.sheetbg'); if (bg) { bg.style.transition = 'none'; bg.style.opacity = String(Math.max(.15, 1 - SW.dy / (SW.sh.offsetHeight || 600))); }
+  }, { passive: false });
+  function swipeEnd() {
+    if (!SW) return; const s = SW; SW = null; if (!s.on) return;
+    const v = s.dy / Math.max(1, Date.now() - s.t), sh = s.sh;
+    sh.classList.remove('dragging');
+    if (!sh.classList.contains('dirty') && (s.dy > Math.min(140, sh.offsetHeight * .3) || (v > .5 && s.dy > 30))) return closeSheet();
+    const bg = sh.parentNode.querySelector('.sheetbg'); if (bg) { bg.style.transition = 'opacity .3s'; bg.style.opacity = ''; }
+    sh.classList.add('snap'); sh.style.transform = '';
+    setTimeout(() => sh.classList.remove('snap'), 460);
+  }
+  document.addEventListener('touchend', swipeEnd); document.addEventListener('touchcancel', swipeEnd);
+  document.addEventListener('input', (ev) => { const sh = ev.target.closest && ev.target.closest('.sheetwrap .sheet'); if (sh && /INPUT|TEXTAREA/.test(ev.target.tagName) && ev.target.type !== 'checkbox' && ev.target.type !== 'radio') sh.classList.add('dirty'); });
+  document.addEventListener('touchstart', () => {}, { passive: true });   // lets iPhone show the press-down look (:active)
 
   function renderWelcome() {
     app.innerHTML = `<main class="page welcome">
@@ -372,14 +455,32 @@
     const d = document.createElement('div');
     d.className = 'sheetwrap';
     d.innerHTML = `<div class="sheetbg" data-act="closeSheet"></div><form class="sheet" novalidate><div class="sheethead"><button type="button" class="icon" data-act="closeSheet">✕</button><h2>${esc(title)}</h2>${onSubmit ? '<button class="btn primary small" type="submit">' + (opts.saveText || 'Save') + '</button>' : ''}</div><div class="sheetbody">${body}</div></form>`;
-    document.body.appendChild(d);
+    document.body.insertBefore(d, $('.sheet-ghost'));   // before any closing copy, so $('.sheet') finds this one
     document.body.classList.add('locked');
+    d.querySelector('.sheet').classList.add('can-swipe'); segPills();
     sheetSubmit = onSubmit;
     d.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); if (sheetSubmit && sheetSubmit(formVals(d.querySelector('form'))) !== false) closeSheet(); });
     const f = d.querySelector('[autofocus]'); if (f) setTimeout(() => f.focus(), 50);
     return d;
   }
-  function closeSheet() { $$('.sheetwrap').forEach((x) => x.remove()); document.body.classList.remove('locked'); sheetSubmit = null; }
+  function closeSheet() { $$('.sheetwrap').forEach((x) => { sheetGhost(x); x.remove(); }); document.body.classList.remove('locked'); sheetSubmit = null; }
+  /* iPhone feel: closing slides the sheet down. A copy (no ids, not a .sheetwrap) animates out on its own layer and the
+     real sheet is removed at once, so code that closes one sheet and opens the next straight away keeps working. */
+  function sheetGhost(w) {
+    const sh = w.querySelector('.sheet'); if (!sh || reducedMotion()) return;
+    const g = document.createElement('div'), cs = sh.cloneNode(true), bg = w.querySelector('.sheetbg'), cur = sh.style.transform, sb = sh.querySelector('.sheetbody');
+    g.className = 'sheet-ghost'; g.setAttribute('aria-hidden', 'true');
+    const oi = sh.querySelectorAll('input, select, textarea'), ni = cs.querySelectorAll('input, select, textarea');
+    oi.forEach((el, i) => { if (el.type === 'checkbox' || el.type === 'radio') ni[i].checked = el.checked; else if (el.type !== 'file') ni[i].value = el.value; });
+    [cs].concat(Array.from(cs.querySelectorAll('[id]'))).forEach((el) => el.removeAttribute('id'));
+    cs.querySelectorAll('[name]').forEach((el) => el.removeAttribute('name'));
+    cs.classList.remove('dragging', 'snap'); cs.style.transform = '';
+    if (bg) { const b2 = bg.cloneNode(false); b2.removeAttribute('data-act'); b2.style.opacity = bg.style.opacity; g.appendChild(b2); }
+    g.appendChild(cs); document.body.appendChild(g);
+    const sb2 = cs.querySelector('.sheetbody'); if (sb && sb2) sb2.scrollTop = sb.scrollTop;
+    if (cur) { cs.style.animation = 'none'; cs.style.transform = cur; cs.offsetWidth; cs.style.transition = 'transform .3s cubic-bezier(.32,.72,0,1)'; cs.style.transform = 'translate3d(0,105%,0)'; }
+    setTimeout(() => g.remove(), 360);
+  }
   function formVals(form) {
     const o = {};
     $$('[name]', form).forEach((el) => {
